@@ -1,0 +1,36 @@
+# Dependencies, toolchains and native build products
+node_modules/
+out/
+.blood/
+.toolchain/
+*.node
+*.a
+*.tgz
+*.tar.gz
+__pycache__/
+*.pyc
+.DS_Store
+
+# Local sign-in, Homebridge storage and diagnostic files
+.env
+.env.*
+.npmrc
+*token*.json
+*cookie*.json
+state.json
+landing.txt
+*.part
+*.log
+*.har
+*.pem
+*.key
+config.json
+auth.json
+.uix-secrets
+persist/
+accessories/
+backups/
+amazon-smart-plugs-signin/
+
+# Selection files generated during setup
+plugs.json

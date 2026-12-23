@@ -1,0 +1,21 @@
+{
+  "name": "homebridge-amazon-smart-plug-blood",
+  "version": "1.0.0",
+  "displayName": "Amazon Smart Plugs",
+  "description": "Control Amazon Smart Plugs in Apple Home and with Siri.",
+  "license": "ISC",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/brandonarrindell/homebridge-amazon-smart-plug-blood.git"
+  },
+  "keywords": ["homebridge-plugin", "amazon-smart-plug", "alexa", "homekit", "blood"],
+  "scripts": {
+    "build": "sh scripts/build.sh",
+    "setup": "sh scripts/setup.sh",
+    "test": "sh scripts/check.sh && npm run build && node --test test/*.test.js && python3 -I -B test/installer_test.py"
+  },
+  "main": "./smartplugs.node",
+  "engines": { "node": "^26.5.0", "homebridge": "^2.6.0" },
+  "files": ["smartplugs.node", "config.schema.json", "licenses"]
+}

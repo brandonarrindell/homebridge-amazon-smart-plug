@@ -1,0 +1,7 @@
+Package {
+    name: "smartplugs"
+    entry: "smartplugs.register"
+    caps: []
+    test_caps: []
+    ffi: Ffi { symbols: ["napi_*", "clock_gettime", "smartplugs_event"] }
+}

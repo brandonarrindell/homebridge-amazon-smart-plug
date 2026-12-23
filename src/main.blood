@@ -1,0 +1,193 @@
+/// A static Homebridge platform. Each configured Alexa endpoint is a separate HomeKit switch.
+namespace smartplugs
+
+@export("napi_register_module_v1")
+pub fn register(env: u64, exports: u64) -> u64 {
+    provide { Node } { J { e: env, h: exports }.fn_handle(1).h }
+}
+
+@export("smartplugs_event")
+pub fn handle_event(env: u64, info: u64) -> u64 {
+    provide { Node } {
+        let count: u64 = 6
+        let args: Vec<u64> = Vec.filled(6, 0)
+        let tag: u64 = 0
+        let receiver: u64 = 0
+        if Node.info(env, info, mut count, mut args, mut receiver, mut tag) != 0 { return 0 }
+        let j = J { e: env, h: receiver }
+        for i in 0..6 { if args[i] == 0 { args[i] = j.none().h } }
+        if tag == 1 {
+            j.wrap(args[0]).send(c"registerPlatform", [j.s("homebridge-amazon-smart-plug-blood"), j.s("AmazonSmartPlugs"), j.fn_handle(2)])
+            return j.none().h
+        }
+        if tag == 0 {
+            j.dispatcher = args[0]
+            return route(j, j.wrap(args[1]).text(), j.wrap(args[2])).h
+        }
+        j.dispatcher = j.fn_handle(0).h
+        construct(j, j.wrap(args[0]), j.wrap(args[1]), j.wrap(args[2])).h
+    }
+}
+
+priv fn route(j: J, event: str, a: J) -> J needs { Node } {
+    match event {
+        "accessories" => { let _ = a.apply(j, [j.g(c"plugs")]) }
+        "start" => {
+            let delay: i32 = 0
+            for plug in j.g(c"plugs").list() {
+                // Spread background reads over time. HomeKit reads can always run immediately.
+                schedule(plug, delay)
+                delay += 150
+            }
+        }
+        "shutdown" => { for plug in j.g(c"plugs").list() { stop(plug) } }
+        "signed" => {
+            if !j.flag(c"done") {
+                if a.yes() { give_up(j, a.text()) } else { step(j) }
+            }
+        }
+        "services" => { return j.g(c"services") }
+        "get" => { return enqueue(j, j.none(), GET_MS) }
+        "set" => { return enqueue(j, j.b(a.yes()), COMMAND_MS).invoke(c"then", [j.cb("ignore")]) }
+        "poll" => {
+            enqueue(j, j.none(), POLL_MS).send(c"then", [j.cb("polled"), j.cb("polled")])
+        }
+        "polled" => schedule(j, poll_delay(j.int(c"failures"))),
+        "begin" => { return begin(j) }
+        "expired" => expired(j),
+        "again" => { if !j.flag(c"done") { step(j) } }
+        "response" => { return response(j, a) }
+        "body" => body(j, a),
+        "failed" => give_up(j, "No answer from Amazon"),
+        _ => {}
+    }
+    j.none()
+}
+
+priv fn failure(p: J, timeout: bool) -> J needs { Node } {
+    let hap = p.g(c"api").g(c"hap")
+    let codes = hap.g(c"HAPStatus")
+    let code = if timeout { codes.g(c"OPERATION_TIMED_OUT") } else { codes.g(c"SERVICE_COMMUNICATION_FAILURE") }
+    hap.g(c"HapStatusError").make([code])
+}
+
+priv fn warn(p: J, text: str) needs { Node } {
+    let name = p.g(c"name").text()
+    p.g(c"log").send(c"warn", [p.s("[$name] $text")])
+}
+priv fn note(p: J, text: str) needs { Node } {
+    let name = p.g(c"name").text()
+    p.g(c"log").send(c"info", [p.s("[$name] $text")])
+}
+
+priv fn construct(platform: J, log: J, config: J, api: J) -> J needs { Node } {
+    let plugs = platform.arr()
+    platform.put(c"plugs", plugs)
+    platform.bind_method(c"accessories", "accessories")
+    let rows = config.g(c"plugs")
+    if !platform.global().g(c"Array").invoke(c"isArray", [rows]).yes() || rows.len() == 0 {
+        log.send(c"warn", [platform.s("Add at least one plug in Amazon Smart Plugs settings.")])
+        return platform
+    }
+    let account = platform.obj()
+    let storage = api.g(c"user").invoke(c"storagePath", []).text()
+    let file = if config.flag(c"tokenFile") { config.g(c"tokenFile").text() } else { "$storage/amazon-smart-plugs-token.json" }
+    account.set_s(c"tokenFile", file)
+    let seen = platform.map()
+    for i in 0..rows.len() {
+        let row = rows.at(i)
+        let name = row.g(c"name").text().trim()
+        let id = row.g(c"endpointId").text()
+        let position = i + 1
+        if !valid_name(name) || !valid_endpoint(id) {
+            log.send(c"warn", [platform.s("Skipping plug $position. Check its name and endpointId.")])
+            continue
+        }
+        let key = platform.s(id)
+        if seen.get(key).yes() {
+            log.send(c"warn", [platform.s("Skipping plug $position. This endpoint is already configured.")])
+            continue
+        }
+        if plugs.len() >= 149 {
+            log.send(c"warn", [platform.s("A HomeKit bridge can expose at most 149 accessories.")])
+            break
+        }
+        seen.send(c"set", [key, platform.b(true)])
+        plugs.send(c"push", [make_plug(platform.obj(), log, api, account, name, id)])
+    }
+    api.send(c"on", [platform.s("didFinishLaunching"), platform.cb("start")])
+    api.send(c"on", [platform.s("shutdown"), platform.cb("shutdown")])
+    platform
+}
+
+priv fn make_plug(p: J, log: J, api: J, account: J, name: str, endpoint: str) -> J needs { Node } {
+    p.put(c"api", api)
+    p.put(c"log", log)
+    p.put(c"account", account)
+    p.set_s(c"name", name)
+    p.set_s(c"endpoint", endpoint)
+    // Homebridge uses uuid_base instead of the editable name to identify a switch.
+    let key = api.g(c"hap").g(c"uuid").invoke(c"generate", [p.s("amazon-smart-plug:$endpoint")])
+    p.put(c"uuid_base", key)
+    p.put(c"pending", p.global().g(c"Set").make([]))
+    p.set_n(c"failures", 0)
+    p.put(c"lane", p.global().g(c"Promise").invoke(c"resolve", []))
+    let hap = api.g(c"hap")
+    let kinds = hap.g(c"Characteristic")
+    let about = hap.g(c"Service").g(c"AccessoryInformation").make([])
+    about.send(c"setCharacteristic", [kinds.g(c"Manufacturer"), p.s("Amazon")])
+    about.send(c"setCharacteristic", [kinds.g(c"Model"), p.s("Amazon Smart Plug")])
+    about.send(c"setCharacteristic", [kinds.g(c"SerialNumber"), key])
+    let service = hap.g(c"Service").g(c"Switch").make([p.g(c"name")])
+    let on = service.invoke(c"getCharacteristic", [kinds.g(c"On")])
+    on.send(c"onGet", [p.cb("get")])
+    on.send(c"onSet", [p.cb("set")])
+    p.put(c"on", on)
+    p.put(c"services", p.array([about, service]))
+    p.bind_method(c"getServices", "services")
+    // Nothing is known yet, and that must not look like "off".
+    on.send(c"updateValue", [failure(p, false)])
+    p
+}
+
+priv fn schedule(p: J, ms: i32) needs { Node } {
+    p.g(c"poll").cancel()
+    if !p.flag(c"stopped") { p.put(c"poll", p.later("poll", ms)) }
+}
+
+/// Publishes the outcome of an operation and logs what changed.
+priv fn report(p: J, t: J, ok: bool, value: J, reason: str) needs { Node } {
+    let on = p.g(c"on")
+    let command = is_command(t)
+    let took = p.now() - t.g(c"began").long()
+    let word = if t.flag(c"want") { "on" } else { "off" }
+    if ok {
+        // HomeKit is told about a recovery even when the value is the one it had before.
+        if on.flag(c"statusCode") { on.send(c"sendEventNotification", [value]) } else { on.send(c"updateValue", [value]) }
+        p.set_n(c"failures", 0)
+        if p.flag(c"problem") { note(p, "Working again") }
+        p.put(c"problem", p.none())
+        if command { note(p, "Turned $word, confirmed by the plug in $took ms") }
+        else if !p.flag(c"ready") {
+            let state = if value.yes() { "on" } else { "off" }
+            note(p, "Connected. The plug is $state.")
+        }
+        p.set_b(c"ready", true)
+        return
+    }
+    on.send(c"updateValue", [value])
+    p.set_n(c"failures", p.int(c"failures") + 1)
+    if command {
+        warn(p, "Turning $word failed after $took ms: $reason")
+        // It may still have worked. Find out soon, without sending it again.
+        if t.flag(c"sent") { schedule(p, VERIFY_MS) }
+    } else if p.g(c"problem").text() != reason { warn(p, reason) }
+    p.set_s(c"problem", reason)
+}
+
+priv fn stop(p: J) needs { Node } {
+    if p.flag(c"stopped") { return }
+    p.set_b(c"stopped", true)
+    p.g(c"poll").cancel()
+    for task in p.g(c"pending").items() { give_up(task, "Stopping") }
+}

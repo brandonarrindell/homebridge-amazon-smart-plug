@@ -1,0 +1,139 @@
+/// What Alexa's replies mean. Pure decisions, with no I/O.
+///
+/// Anything unexpected is `Invalid`. It is never read as a power state.
+namespace smartplugs
+
+@derive(Eq, Copy) pub enum Reading { On, Off, Offline, Invalid }
+
+@derive(std.Json)
+priv struct Property {
+    @std.Json(rename: "powerStateValue") power: Option<str> = .None,
+    @std.Json(rename: "reachabilityStatusValue") link: Option<str> = .None,
+}
+@derive(std.Json) priv struct Feature { name: str, properties: Option<Vec<Property>> = .None }
+@derive(std.Json) priv struct Endpoint { @std.Json(rename: "endpointId") id: str, features: Vec<Feature> }
+@derive(std.Json) priv struct Listing { endpoints: Vec<Endpoint> }
+@derive(std.Json) priv struct ReadData { @std.Json(rename: "listEndpoints") list: Listing }
+@derive(std.Json) priv struct ReadReply { data: ReadData, errors: Option<Vec<Fault>> = .None }
+
+/// The state of exactly one plug. Power counts only while Alexa says the plug is connected, because
+/// Alexa keeps answering with the last known power of a plug that is gone.
+pub fn reading(body: str, id: str) -> Reading {
+    let reply = std.json.decode<ReadReply>(body) catch { std.json.Bad { .. } => { return .Invalid } }
+    let errors = reply.errors ?? []
+    if !errors.is_empty() { return .Invalid }
+    let rows = reply.data.list.endpoints
+    if rows.len() != 1 || rows[0].id != id { return .Invalid }
+    let power = ""
+    let link = ""
+    for feature in rows[0].features {
+        let list = feature.properties.clone() ?? []
+        for property in list {
+            if feature.name == "power" && property.power is .Some(value) {
+                if power != "" && power != value { return .Invalid }
+                power = value.clone()
+            }
+            if feature.name == "connectivity" && property.link is .Some(value) {
+                if link != "" && link != value { return .Invalid }
+                link = value.clone()
+            }
+        }
+    }
+    if link == "" { return .Invalid }
+    if link != "OK" { return .Offline }
+    if power == "ON" { return .On }
+    if power == "OFF" { return .Off }
+    .Invalid
+}
+
+@derive(std.Json)
+priv struct Outcome {
+    @std.Json(rename: "endpointId") id: str,
+    @std.Json(rename: "featureName") feature: str,
+    @std.Json(rename: "featureOperationName") operation: str,
+    code: str,
+}
+@derive(std.Json) priv struct Fault { code: Option<str> = .None }
+@derive(std.Json)
+priv struct Result {
+    @std.Json(rename: "featureControlResponses") outcomes: Vec<Outcome>,
+    errors: Option<Vec<Fault>> = .None,
+}
+@derive(std.Json) priv struct WriteData { @std.Json(rename: "setEndpointFeatures") result: Result }
+@derive(std.Json) priv struct WriteReply { data: WriteData, errors: Option<Vec<Fault>> = .None }
+
+/// True only for one success, for this plug and this operation, with no error beside it.
+pub fn acknowledged(body: str, id: str, on: bool) -> bool {
+    let reply = std.json.decode<WriteReply>(body) catch { std.json.Bad { .. } => { return false } }
+    let result = reply.data.result
+    let top = reply.errors ?? []
+    let inner = result.errors ?? []
+    if !top.is_empty() || !inner.is_empty() || result.outcomes.len() != 1 { return false }
+    let only = result.outcomes[0]
+    only.id == id && only.feature == "power" && only.operation == operation(on) && only.code == "SUCCESS"
+}
+
+priv fn operation(on: bool) -> str { if on { "turnOn" } else { "turnOff" } }
+
+/// Keep HomeKit labels legible and safe to use as log prefixes.
+pub fn valid_name(name: str) -> bool {
+    if name.trim() == "" || name.len() > 64 { return false }
+    for i in 0..name.len() {
+        if name.byte(i) < 32 || name.byte(i) == 127 { return false }
+    }
+    true
+}
+
+/// Endpoint IDs go into queries as they are, so only this alphabet is allowed.
+pub fn valid_endpoint(id: str) -> bool {
+    if !id.starts_with("amzn1.alexa.endpoint.") || id.len() < 30 || id.len() > 128 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        let letter = (c >= 97 && c <= 122) || (c >= 65 && c <= 90)
+        let digit = c >= 48 && c <= 57
+        if !letter && !digit && c != 45 && c != 46 { return false }
+    }
+    true
+}
+
+@derive(std.Json) priv struct Query { query: str }
+
+/// Power and connectivity come from one request, so they describe the same moment.
+pub fn read_request(id: str) -> str {
+    std.json.encode(Query { query: "query { listEndpoints(listEndpointsInput: { latencyTolerance: LOW, endpointIds: [\"$id\"], includeHouseholdDevices: true }) { endpoints { endpointId: id features { name properties { __typename ... on Power { powerStateValue } ... on Reachability { reachabilityStatusValue } } } } } }" })
+}
+
+@derive(std.Json)
+priv struct Control {
+    @std.Json(rename: "endpointId") id: str,
+    @std.Json(rename: "featureName") feature: str,
+    @std.Json(rename: "featureOperationName") operation: str,
+}
+@derive(std.Json) priv struct Controls { @std.Json(rename: "featureControlRequests") requests: Vec<Control> }
+@derive(std.Json) priv struct Variables { @std.Json(rename: "setEndpointFeaturesInput") input: Controls }
+@derive(std.Json)
+priv struct Mutation { @std.Json(rename: "operationName") name: str, query: str, variables: Variables }
+
+pub fn write_request(id: str, on: bool) -> str {
+    let control = Control { id: id.clone(), feature: "power", operation: operation(on) }
+    std.json.encode(Mutation {
+        name: "setEndpointFeatures",
+        query: "mutation setEndpointFeatures($$setEndpointFeaturesInput: SetEndpointFeaturesInput!) { setEndpointFeatures(setEndpointFeaturesInput: $$setEndpointFeaturesInput) { featureControlResponses { endpointId featureName featureOperationName code } errors { code message } } }",
+        variables: Variables { input: Controls { requests: [control] } },
+    })
+}
+
+/// The wait before the next background read, after this many failures in a row.
+pub fn poll_delay(failures: i32) -> i32 {
+    if failures <= 0 { return 30000 }
+    if failures == 1 { return 5000 }
+    if failures == 2 { return 30000 }
+    if failures == 3 { return 60000 }
+    if failures == 4 { return 120000 }
+    300000
+}
+
+/// Amazon refuses a request from a session it no longer accepts, without acting on it.
+pub fn refused_session(status: i32) -> bool { status == 401 || status == 403 || (status >= 300 && status < 400) }
+/// The stored sign-in itself is no longer accepted. Throttling and timeouts are not that.
+pub fn refused_token(status: i32) -> bool { status >= 400 && status < 500 && status != 408 && status != 429 }

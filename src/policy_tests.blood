@@ -1,0 +1,62 @@
+namespace smartplugs
+
+priv const ID: str = "amzn1.alexa.endpoint.00000000-0000-0000-0000-000000000001"
+
+priv fn sample(id: str, power: str, link: str) -> str {
+    "{\"data\":{\"listEndpoints\":{\"endpoints\":[{\"endpointId\":\"$id\",\"features\":[{\"name\":\"power\",\"instance\":null,\"properties\":[{\"__typename\":\"Power\",\"powerStateValue\":$power}]},{\"name\":\"connectivity\",\"properties\":[{\"__typename\":\"Reachability\",\"reachabilityStatusValue\":$link}]},{\"name\":\"endpointHealth\",\"properties\":[{\"__typename\":\"UnknownFeatureProperty\"}]},{\"name\":\"commissionable\",\"properties\":null}]}]}},\"extensions\":{\"duration\":7}}"
+}
+
+test "power is read only for this plug and only while it is connected" {
+    assert reading(sample(ID, "\"ON\"", "\"OK\""), ID) == .On
+    assert reading(sample(ID, "\"OFF\"", "\"OK\""), ID) == .Off
+    assert reading(sample(ID, "\"ON\"", "\"UNREACHABLE\""), ID) == .Offline
+    assert reading(sample(ID, "null", "\"UNREACHABLE\""), ID) == .Offline
+    assert reading(sample(ID, "\"ON\"", "null"), ID) == .Invalid
+    assert reading(sample(ID, "null", "\"OK\""), ID) == .Invalid
+    assert reading(sample(ID, "\"DIM\"", "\"OK\""), ID) == .Invalid
+    assert reading(sample("other", "\"ON\"", "\"OK\""), ID) == .Invalid
+}
+
+test "errors and foreign documents are never a power state" {
+    for body in ["", "null", "[]", "<html></html>", "{\"errors\":[{\"message\":\"x\"}]}", "{\"data\":null}", "{\"data\":{\"listEndpoints\":{\"endpoints\":[]}}}"] {
+        assert reading(body, ID) == .Invalid
+        assert !acknowledged(body, ID, true)
+    }
+}
+
+priv fn reply(id: str, op: str, code: str, errors: str) -> str {
+    "{\"data\":{\"setEndpointFeatures\":{\"featureControlResponses\":[{\"endpointId\":\"$id\",\"featureName\":\"power\",\"featureOperationName\":\"$op\",\"code\":\"$code\"}],\"errors\":$errors}}}"
+}
+
+test "only a matching success acknowledges a command" {
+    assert acknowledged(reply(ID, "turnOn", "SUCCESS", "null"), ID, true)
+    assert acknowledged(reply(ID, "turnOff", "SUCCESS", "[]"), ID, false)
+    assert !acknowledged(reply(ID, "turnOff", "SUCCESS", "[]"), ID, true)
+    assert !acknowledged(reply("other", "turnOn", "SUCCESS", "[]"), ID, true)
+    assert !acknowledged(reply(ID, "turnOn", "ENDPOINT_UNREACHABLE", "[]"), ID, true)
+    assert !acknowledged(reply(ID, "turnOn", "SUCCESS", "[{\"code\":\"X\"}]"), ID, true)
+}
+
+test "an endpoint ID cannot carry anything into a query" {
+    assert valid_endpoint(ID)
+    assert !valid_endpoint("")
+    assert !valid_endpoint("amzn1.alexa.endpoint.")
+    assert !valid_endpoint("$ID\"")
+    assert !valid_endpoint("$ID }")
+}
+
+test "failures slow the background reads down" {
+    assert poll_delay(0) == 30000
+    assert poll_delay(1) == 5000
+    assert poll_delay(99) == 300000
+    assert refused_token(400) && refused_token(401) && !refused_token(429) && !refused_token(503) && !refused_token(200)
+    assert refused_session(302) && refused_session(401) && refused_session(403) && !refused_session(500)
+}
+
+test "plug labels are nonempty and fit the HomeKit name characteristic" {
+    assert valid_name("Desk Lamp")
+    assert valid_name("Café")
+    assert !valid_name("\t ")
+    assert !valid_name("desk\nlamp")
+    assert !valid_name("12345678901234567890123456789012345678901234567890123456789012345")
+}

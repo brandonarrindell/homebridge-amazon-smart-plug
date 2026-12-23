@@ -1,0 +1,54 @@
+{
+  "pluginAlias": "AmazonSmartPlugs",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Run <code>npm run setup</code> to add plugs from Alexa.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "name",
+      "plugs"
+    ],
+    "properties": {
+      "name": {
+        "title": "Platform name",
+        "type": "string",
+        "default": "Amazon Smart Plugs"
+      },
+      "plugs": {
+        "title": "Plugs",
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 149,
+        "items": {
+          "type": "object",
+          "required": [
+            "name",
+            "endpointId"
+          ],
+          "properties": {
+            "name": {
+              "title": "Switch name",
+              "type": "string",
+              "placeholder": "Desk Lamp",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "\\S"
+            },
+            "endpointId": {
+              "title": "Alexa endpoint ID",
+              "type": "string",
+              "pattern": "^amzn1\\.alexa\\.endpoint\\.[A-Za-z0-9.-]{9,107}$",
+              "description": "Identifies this plug in Alexa. Keep the ID when renaming a switch."
+            }
+          }
+        }
+      },
+      "tokenFile": {
+        "title": "Custom token file (optional)",
+        "type": "string",
+        "description": "Path to the token file, if outside Homebridge storage."
+      }
+    }
+  }
+}

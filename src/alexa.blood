@@ -1,0 +1,302 @@
+/// All plugs on a platform share one Alexa session. Each plug orders its own requests
+/// independently, so a slow or unreachable device does not block another switch.
+namespace smartplugs
+
+priv const COMMAND_MS: i64 = 8000
+priv const GET_MS: i64 = 6000
+priv const POLL_MS: i64 = 15000
+priv const READBACK_MS: i32 = 400
+priv const VERIFY_MS: i32 = 2000
+priv const SESSION_MS: i64 = 43200000
+priv const BLOCK_MS: i64 = 3600000
+priv const AGENT: str = "AmazonWebView/Amazon Alexa/2.2.651540.0/iOS/18.3.1/iPhone"
+
+priv fn is_command(t: J) -> bool needs { Node } { t.g(c"want").kind() == 2 }
+
+/// Queues a read (`want` undefined) or a command. The time limit includes waiting in the lane, and
+/// an expired operation is never sent.
+priv fn enqueue(p: J, want: J, limit: i64) -> J needs { Node } {
+    if p.flag(c"stopped") { return p.global().g(c"Promise").invoke(c"reject", [failure(p, false)]) }
+    let last = p.g(c"last")
+    // Identical neighbours share one operation. A read may not join one from before a command.
+    if last.has() && !last.flag(c"done") && last.g(c"want").same(want) { return last.g(c"promise") }
+    let t = p.promise()
+    t.put(c"p", p)
+    t.put(c"want", want)
+    t.set_time(c"began", p.now())
+    t.put(c"abort", p.global().g(c"AbortController").make([]))
+    t.put(c"timer", t.later("expired", limit.to_i32()))
+    p.g(c"pending").send(c"add", [t])
+    p.put(c"last", t)
+    p.put(c"lane", p.g(c"lane").invoke(c"then", [t.cb("begin")]))
+    t.g(c"promise")
+}
+
+/// The lane waits for the returned promise. [[settle]] resolves it exactly once.
+priv fn begin(t: J) -> J needs { Node } {
+    if t.flag(c"done") { return t.none() }
+    let idle = t.promise()
+    t.put(c"idle", idle)
+    step(t)
+    idle.g(c"promise")
+}
+
+priv fn step(t: J) needs { Node } {
+    let p = t.g(c"p")
+    let session = p.g(c"account").g(c"session")
+    if !session.has() || p.now() >= session.g(c"renewAt").long() {
+        sign_in(t)
+        return
+    }
+    t.put(c"session", session)
+    let id = p.g(c"endpoint").text()
+    // Ask first when the plug was last seen offline, so that Alexa can't hold a command and apply
+    // it at some later time.
+    if is_command(t) && !t.flag(c"acked") && !p.flag(c"offline") {
+        t.set_b(c"sent", true)
+        graphql(t, "command", write_request(id, t.flag(c"want")))
+    } else { graphql(t, "read", read_request(id)) }
+}
+
+priv fn graphql(t: J, phase: str, body: str) needs { Node } {
+    let h = alexa_headers(t.g(c"session"))
+    h.set_s(c"Content-Type", "application/json; charset=utf-8")
+    send(t, phase, "https://alexa.amazon.com/nexus/v1/graphql", "POST", h, t.s(body))
+}
+
+priv fn alexa_headers(p: J) -> J needs { Node } {
+    let h = p.obj()
+    let pairs = p.arr()
+    for entry in p.global().g(c"Array").invoke(c"from", [p.g(c"jar")]).list() {
+        pairs.send(c"push", [entry.invoke(c"join", [p.s("=")])])
+    }
+    h.put(c"Cookie", pairs.invoke(c"join", [p.s("; ")]))
+    if p.flag(c"csrf") { h.put(c"csrf", p.g(c"csrf")) }
+    h.set_s(c"User-Agent", AGENT)
+    h.set_s(c"Accept", "application/json; charset=utf-8")
+    h.set_s(c"Accept-Language", "en-US")
+    h.set_s(c"Origin", "https://alexa.amazon.com")
+    h.set_s(c"Referer", "https://alexa.amazon.com/spa/index.html")
+    h
+}
+
+/// No redirect is followed, so credentials only go to the two hosts named in this file.
+priv fn send(t: J, phase: str, url: str, method: str, headers: J, body: J) needs { Node } {
+    t.set_s(c"phase", phase)
+    let o = t.obj()
+    o.set_s(c"method", method)
+    o.put(c"headers", headers)
+    o.set_s(c"redirect", "manual")
+    o.put(c"signal", t.g(c"abort").g(c"signal"))
+    if body.has() { o.put(c"body", body) }
+    let call = t.global().invoke(c"fetch", [t.s(url), o])
+    if call.h == 0 {
+        t.clear_error()
+        give_up(t, "Cannot start a request to Amazon")
+        return
+    }
+    call.invoke(c"then", [t.cb("response")]).invoke(c"then", [t.cb("body")]).send(c"catch", [t.cb("failed")])
+}
+
+priv fn response(t: J, r: J) -> J needs { Node } {
+    t.set_n(c"status", r.int(c"status"))
+    t.put(c"setCookie", r.g(c"headers").invoke(c"getSetCookie", []))
+    r.invoke(c"text", [])
+}
+
+/// Trades the stored sign-in for a web session. The file is read each time, so a new sign-in works
+/// without a restart. A sign-in that Amazon rejected is tried again at most once an hour.
+priv fn sign_in(t: J) needs { Node } {
+    let p = t.g(c"p").g(c"account")
+    if p.flag(c"login") {
+        // Wait for the same exchange while retaining this operation's own timeout.
+        p.g(c"login").g(c"promise").send(c"then", [t.cb("signed")])
+        return
+    }
+    p.put(c"session", p.none())
+    p.put(c"login", p.promise())
+    t.set_b(c"authenticating", true)
+    let file = p.builtin("node:fs").invoke(c"readFileSync", [p.g(c"tokenFile"), p.s("utf8")])
+    if file.h == 0 {
+        p.clear_error()
+        give_up(t, "Cannot read the Amazon sign-in file")
+        return
+    }
+    let token = p.parse_value(file).g(c"refreshToken")
+    if token.kind() != 4 || !token.yes() {
+        give_up(t, "The Amazon sign-in file is damaged")
+        return
+    }
+    if token.same(p.g(c"rejected")) && p.now() < p.g(c"blockedUntil").long() {
+        give_up(t, "Amazon rejected the stored sign-in. Sign in again.")
+        return
+    }
+    t.put(c"token", token)
+    let form = p.global().g(c"URLSearchParams").make([])
+    let fields: Vec<(str, str)> = [("di.os.name", "iOS"), ("di.os.version", "16.6"), ("di.hw.version", "iPhone"),
+        ("di.sdk.version", "6.12.4"), ("app_name", "Homebridge Amazon Smart Plugs"), ("app_version", "2.2.651540.0"),
+        ("domain", ".amazon.com"), ("requested_token_type", "auth_cookies"), ("source_token_type", "refresh_token")]
+    for (key, value) in fields { form.send(c"set", [p.s(key), p.s(value)]) }
+    form.send(c"set", [p.s("source_token"), token])
+    let h = p.obj()
+    h.set_s(c"User-Agent", AGENT)
+    h.set_s(c"Accept", "application/json")
+    h.set_s(c"Accept-Language", "en-US")
+    h.set_s(c"Content-Type", "application/x-www-form-urlencoded")
+    h.set_s(c"x-amzn-identity-auth-domain", "api.amazon.com")
+    send(t, "exchange", "https://www.amazon.com/ap/exchangetoken/cookies", "POST", h, form.invoke(c"toString", []))
+}
+
+/// Only the operation that started a login can resolve it. Waiters receive a
+/// sanitized failure reason or an empty string once the complete session is ready.
+priv fn finish_login(t: J, reason: str) needs { Node } {
+    if !t.flag(c"authenticating") { return }
+    let account = t.g(c"p").g(c"account")
+    let login = account.g(c"login")
+    account.put(c"login", account.none())
+    t.set_b(c"authenticating", false)
+    t.put(c"token", t.none())
+    login.send(c"resolve", [t.s(reason)])
+}
+
+priv fn exchanged(t: J, text: J) needs { Node } {
+    let p = t.g(c"p").g(c"account")
+    let status = t.int(c"status")
+    if refused_token(status) {
+        p.put(c"rejected", t.g(c"token"))
+        p.set_time(c"blockedUntil", p.now() + BLOCK_MS)
+        give_up(t, "Amazon rejected the stored sign-in. Sign in again.")
+        return
+    }
+    let rows = p.none()
+    if status == 200 {
+        let cookies = p.parse_value(text).g(c"response").g(c"tokens").g(c"cookies")
+        if cookies.has() { rows = cookies.g(c".amazon.com") }
+    }
+    if !rows.has() || rows.len() == 0 {
+        give_up(t, "Amazon did not start a session (HTTP $status)")
+        return
+    }
+    let jar = p.map()
+    for row in rows.list() { jar.send(c"set", [row.g(c"Name"), row.g(c"Value")]) }
+    let session = p.obj()
+    session.put(c"jar", jar)
+    t.put(c"session", session)
+    send(t, "csrf", "https://alexa.amazon.com/api/language", "GET", alexa_headers(session), p.none())
+}
+
+priv fn got_csrf(t: J) needs { Node } {
+    let p = t.g(c"session")
+    let jar = p.g(c"jar")
+    for line in t.g(c"setCookie").list() {
+        let pair = line.invoke(c"split", [p.s(";")]).at(0)
+        let cut = pair.invoke(c"indexOf", [p.s("=")]).num()
+        if cut <= 0 { continue }
+        jar.send(c"set", [pair.invoke(c"slice", [p.n(0), p.n(cut)]), pair.invoke(c"slice", [p.n(cut + 1)])])
+    }
+    let csrf = jar.get(p.s("csrf"))
+    if !csrf.yes() {
+        let status = t.int(c"status")
+        give_up(t, "Alexa did not open a session (HTTP $status)")
+        return
+    }
+    p.put(c"csrf", csrf)
+    p.set_time(c"renewAt", p.now() + SESSION_MS)
+    let account = t.g(c"p").g(c"account")
+    account.put(c"session", p)
+    account.put(c"rejected", p.none())
+    finish_login(t, "")
+    step(t)
+}
+
+priv fn body(t: J, text: J) needs { Node } {
+    if t.flag(c"done") { return }
+    let p = t.g(c"p")
+    let phase = t.g(c"phase").text()
+    if phase == "exchange" {
+        exchanged(t, text)
+        return
+    }
+    if phase == "csrf" {
+        got_csrf(t)
+        return
+    }
+    let status = t.int(c"status")
+    // The session is over and nothing was carried out, so a command may be sent once more.
+    if refused_session(status) {
+        // A late rejection from another switch must not discard a newer session.
+        let account = p.g(c"account")
+        if t.g(c"session").same(account.g(c"session")) { account.put(c"session", p.none()) }
+        if t.flag(c"renewed") {
+            give_up(t, "Alexa refused a new session (HTTP $status)")
+            return
+        }
+        t.set_b(c"renewed", true)
+        step(t)
+        return
+    }
+    if status != 200 {
+        give_up(t, "Alexa answered HTTP $status")
+        return
+    }
+    let id = p.g(c"endpoint").text()
+    if phase == "command" {
+        if !acknowledged(text.text(), id, t.flag(c"want")) {
+            give_up(t, "Alexa did not accept the command")
+            return
+        }
+        t.set_b(c"acked", true)
+        step(t)
+        return
+    }
+    match reading(text.text(), id) {
+        .Invalid => give_up(t, "Alexa sent no usable state for the plug"),
+        .Offline => {
+            p.set_b(c"offline", true)
+            give_up(t, "The plug is offline")
+        }
+        .On => observed(t, true),
+        .Off => observed(t, false),
+    }
+}
+
+priv fn observed(t: J, on: bool) needs { Node } {
+    let p = t.g(c"p")
+    p.set_b(c"offline", false)
+    if is_command(t) {
+        if !t.flag(c"acked") {
+            step(t)
+            return
+        }
+        // Accepted is not the same as done. Wait until the plug itself reports the new state.
+        if t.flag(c"want") != on {
+            t.put(c"nap", t.later("again", READBACK_MS))
+            return
+        }
+    }
+    settle(t, true, p.b(on), "")
+}
+
+priv fn give_up(t: J, reason: str) needs { Node } { settle(t, false, failure(t.g(c"p"), false), reason) }
+
+priv fn expired(t: J) needs { Node } {
+    let reason = if t.flag(c"acked") { "The plug did not confirm the change" } else { "Amazon did not answer in time" }
+    settle(t, false, failure(t.g(c"p"), true), reason)
+}
+
+/// The only way an operation ends.
+priv fn settle(t: J, ok: bool, value: J, reason: str) needs { Node } {
+    if t.flag(c"done") { return }
+    t.set_b(c"done", true)
+    t.g(c"timer").cancel()
+    t.g(c"nap").cancel()
+    if !ok { t.g(c"abort").send(c"abort", []) }
+    let p = t.g(c"p")
+    finish_login(t, reason)
+    p.g(c"pending").send(c"delete", [t])
+    if t.same(p.g(c"last")) { p.put(c"last", p.none()) }
+    if !p.flag(c"stopped") { report(p, t, ok, value, reason) }
+    t.put(c"session", t.none())
+    if ok { t.send(c"resolve", [value]) } else { t.send(c"reject", [value]) }
+    if t.flag(c"idle") { t.g(c"idle").send(c"resolve", []) }
+}

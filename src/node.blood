@@ -1,0 +1,243 @@
+namespace smartplugs
+
+// Node-API handles are pointer-sized words on the two supported 64-bit hosts.
+// All handles are local to a single callback. Bound objects keep asynchronous
+// state alive in V8, so no raw pointer or Blood borrow escapes its handle scope.
+extern service Node {
+    fn wall(clock: i32, @ptr mut timespec: [i64]) -> i32 = "clock_gettime"
+    @c_symbol("smartplugs_event") fn event() -> std.ffi.CFn<(u64, u64) -> u64>
+    fn callback(e: u64, name: std.ffi.CStr, len: u64, cb: std.ffi.CFn<(u64, u64) -> u64>, tag: u64, mut r: u64) -> i32 = "napi_create_function"
+    fn info(e: u64, info: u64, mut count: u64, @ptr mut args: [u64], mut receiver: u64, mut tag: u64) -> i32 = "napi_get_cb_info"
+    fn get(e: u64, obj: u64, key: std.ffi.CStr, mut r: u64) -> i32 = "napi_get_named_property"
+    fn set(e: u64, obj: u64, key: std.ffi.CStr, value: u64) -> i32 = "napi_set_named_property"
+    fn at(e: u64, obj: u64, idx: u32, mut r: u64) -> i32 = "napi_get_element"
+    fn call(e: u64, receiver: u64, func: u64, n: u64, @ptr args: [u64], mut r: u64) -> i32 = "napi_call_function"
+    fn make(e: u64, ctor: u64, n: u64, @ptr args: [u64], mut r: u64) -> i32 = "napi_new_instance"
+    fn global(e: u64, mut r: u64) -> i32 = "napi_get_global"
+    fn obj(e: u64, mut r: u64) -> i32 = "napi_create_object"
+    fn arr(e: u64, mut r: u64) -> i32 = "napi_create_array"
+    fn undef(e: u64, mut r: u64) -> i32 = "napi_get_undefined"
+    fn kind(e: u64, val: u64, mut r: i32) -> i32 = "napi_typeof"
+    fn boolean(e: u64, b: u8, mut r: u64) -> i32 = "napi_get_boolean"
+    fn truth(e: u64, val: u64, mut r: u64) -> i32 = "napi_coerce_to_bool"
+    fn bool_value(e: u64, val: u64, mut r: u8) -> i32 = "napi_get_value_bool"
+    fn same(e: u64, a: u64, b: u64, mut r: u8) -> i32 = "napi_strict_equals"
+    fn integer(e: u64, n: i64, mut r: u64) -> i32 = "napi_create_int64"
+    fn value(e: u64, val: u64, mut r: i64) -> i32 = "napi_get_value_int64"
+    fn text(e: u64, bytes: [u8], mut r: u64) -> i32 = "napi_create_string_utf8"
+    fn length(e: u64, val: u64, ptr: u64, n: u64, mut r: u64) -> i32 = "napi_get_value_string_utf8"
+    fn read(e: u64, val: u64, mut bytes: [u8], mut r: u64) -> i32 = "napi_get_value_string_utf8"
+    fn raise(e: u64, err: u64) -> i32 = "napi_throw"
+    fn clear(e: u64, mut err: u64) -> i32 = "napi_get_and_clear_last_exception"
+}
+
+@derive(Copy)
+pub struct J { e: u64, h: u64 = 0, dispatcher: u64 = 0 }
+
+pub fn J.wrap(j: J, h: u64) -> J needs { Node } { J { e: j.e, h, dispatcher:j.dispatcher } }
+
+pub fn J.global(j: J) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.global(j.e, mut r)
+    j.wrap(r)
+}
+
+pub fn J.obj(j: J) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.obj(j.e, mut r)
+    j.wrap(r)
+}
+
+pub fn J.arr(j: J) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.arr(j.e, mut r)
+    j.wrap(r)
+}
+
+pub fn J.none(j: J) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.undef(j.e, mut r)
+    j.wrap(r)
+}
+
+pub fn J.kind(j: J) -> i32 needs { Node } {
+    let r: i32 = 0
+    if j.h != 0 { let _ = Node.kind(j.e, j.h, mut r) }
+    r
+}
+
+pub fn J.has(j: J) -> bool needs { Node } { j.kind() > 1 }
+
+pub fn J.same(j: J, other: J) -> bool needs { Node } {
+    let r: u8 = 0
+    let _ = Node.same(j.e, j.h, other.h, mut r)
+    r != 0
+}
+
+pub fn J.b(j: J, flag: bool) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.boolean(j.e, if flag { 1 } else { 0 }, mut r)
+    j.wrap(r)
+}
+
+pub fn J.yes(j: J) -> bool needs { Node } {
+    let r: u8 = 0
+    let v: u64 = 0
+    if j.h != 0 && Node.truth(j.e, j.h, mut v) == 0 { let _ = Node.bool_value(j.e, v, mut r) }
+    r != 0
+}
+
+pub fn J.time(j: J, n: i64) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.integer(j.e, n, mut r)
+    j.wrap(r)
+}
+
+pub fn J.n(j: J, n: i32) -> J needs { Node } { j.time(n.to_i64()) }
+pub fn J.key(j: J, n: u64) -> J needs { Node } { j.time(n.to_i64()) }
+
+pub fn J.long(j: J) -> i64 needs { Node } {
+    let r: i64 = 0
+    let _ = Node.value(j.e, j.h, mut r)
+    r
+}
+
+pub fn J.num(j: J) -> i32 needs { Node } {
+    let value = j.long()
+    if value < -2147483648 || value > 2147483647 { return 0 }
+    value.to_i32()
+}
+pub fn J.uid(j: J) -> u64 needs { Node } {
+    let value = j.long()
+    if value <= 0 || value > 9007199254740991 { return 0 }
+    value.to_u64()
+}
+
+pub fn J.s(j: J, text: str) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.text(j.e, std.bytes.of_str(text), mut r)
+    j.wrap(r)
+}
+
+pub fn J.text(j: J) -> str needs { Node } {
+    let n: u64 = 0
+    if Node.length(j.e, j.h, 0, 0, mut n) != 0 || n == 0 || n > 8388608 { return "" }
+    let bytes: Vec<u8> = Vec.filled(n + 1, 0)
+    let used: u64 = 0
+    if Node.read(j.e, j.h, mut bytes, mut used) != 0 || n != used { return "" }
+    std.text.from_utf8_slice(bytes.view_of()[0..n]) ?? ""
+}
+
+pub fn J.g(j: J, key: std.ffi.CStr) -> J needs { Node } {
+    let r: u64 = 0
+    if j.h != 0 && j.has() { let _ = Node.get(j.e, j.h, key, mut r) }
+    if r == 0 { return j.none() }
+    j.wrap(r)
+}
+
+pub fn J.put(j: J, key: std.ffi.CStr, value: J) needs { Node } {
+    let _ = Node.set(j.e, j.h, key, value.h)
+}
+
+pub fn J.flag(j: J, key: std.ffi.CStr) -> bool needs { Node } { j.g(key).yes() }
+pub fn J.int(j: J, key: std.ffi.CStr) -> i32 needs { Node } { j.g(key).num() }
+pub fn J.id(j: J, key: std.ffi.CStr) -> u64 needs { Node } { j.g(key).uid() }
+pub fn J.set_n(j: J, key: std.ffi.CStr, val: i32) needs { Node } { j.put(key, j.n(val)) }
+pub fn J.set_b(j: J, key: std.ffi.CStr, val: bool) needs { Node } { j.put(key, j.b(val)) }
+pub fn J.set_s(j: J, key: std.ffi.CStr, val: str) needs { Node } { j.put(key, j.s(val)) }
+pub fn J.set_id(j: J, key: std.ffi.CStr, val: u64) needs { Node } { j.put(key, j.key(val)) }
+pub fn J.set_time(j: J, key: std.ffi.CStr, val: i64) needs { Node } { j.put(key, j.time(val)) }
+
+pub fn J.at(j: J, i: u64) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.at(j.e, j.h, i.to_u32(), mut r)
+    j.wrap(r)
+}
+
+pub fn J.len(j: J) -> u64 needs { Node } { j.id(c"length") }
+
+pub fn J.apply(j: J, receiver: J, args: Vec<J>) -> J needs { Node } {
+    let r: u64 = 0
+    let argv: Vec<u64> = []
+    for a in args { argv.push(a.h) }
+    let _ = Node.call(j.e, receiver.h, j.h, argv.len(), argv, mut r)
+    j.wrap(r)
+}
+
+pub fn J.make(j: J, args: Vec<J>) -> J needs { Node } {
+    let r: u64 = 0
+    let argv: Vec<u64> = []
+    for a in args { argv.push(a.h) }
+    let _ = Node.make(j.e, j.h, argv.len(), argv, mut r)
+    j.wrap(r)
+}
+
+pub fn J.invoke(j: J, name: std.ffi.CStr, args: Vec<J>) -> J needs { Node } { j.g(name).apply(j, args) }
+pub fn J.send(j: J, name: std.ffi.CStr, args: Vec<J>) needs { Node } { let _ = j.invoke(name, args) }
+
+pub fn J.fn_handle(j: J, tag: u64) -> J needs { Node } {
+    let r: u64 = 0
+    let _ = Node.callback(j.e, c"AmazonSmartPlugs", 16, Node.event(), tag, mut r)
+    j.wrap(r)
+}
+
+// Reuse one native function per platform. Binding the function itself gives
+// its next invocation a fresh, scope-local handle without a persistent ref.
+pub fn J.cb(j: J, name: str) -> J needs { Node } {
+    let f = j.wrap(j.dispatcher)
+    f.invoke(c"bind", [j, f, j.s(name)])
+}
+pub fn J.bind_method(j: J, method: std.ffi.CStr, event: str) needs { Node } { j.put(method, j.cb(event)) }
+// Both supported 64-bit ABIs use two signed 64-bit words for timespec.
+// Use epoch milliseconds so deadlines also work with Node's Date.now().
+pub fn J.now(j: J) -> i64 needs { Node } {
+    let ts: Vec<i64> = [0,0]
+    if Node.wall(0,mut ts) == 0 { return ts[0] * 1000 + ts[1] / 1000000 }
+    j.global().g(c"Date").invoke(c"now", []).long()
+}
+pub fn J.map(j: J) -> J needs { Node } { j.global().g(c"Map").make([]) }
+pub fn J.get(j: J, key: J) -> J needs { Node } { j.invoke(c"get", [key]) }
+pub fn J.lookup(j: J, id: u64) -> J needs { Node } { j.get(j.key(id)) }
+pub fn J.store(j: J, id: u64, val: J) needs { Node } { j.send(c"set", [j.key(id), val]) }
+
+pub fn J.values(j: J) -> J needs { Node } { j.global().g(c"Array").invoke(c"from", [j.invoke(c"values", [])]) }
+pub fn J.list(j: J) -> Vec<J> needs { Node } {
+    let values: Vec<J> = []
+    for i in 0..j.len() { values.push(j.at(i)) }
+    values
+}
+pub fn J.items(j: J) -> Vec<J> needs { Node } { j.values().list() }
+pub fn J.array(j: J, values: Vec<J>) -> J needs { Node } {
+    let a = j.arr()
+    for value in values { a.send(c"push", [value]) }
+    a
+}
+
+pub fn J.json(j: J) -> str needs { Node } { j.global().g(c"JSON").invoke(c"stringify", [j]).text() }
+pub fn J.parse(j: J, data: str) -> J needs { Node } {
+    j.parse_value(j.s(data))
+}
+pub fn J.parse_value(j: J, data: J) -> J needs { Node } {
+    let out = j.global().g(c"JSON").invoke(c"parse", [data])
+    if out.h == 0 { j.clear_error() }
+    out
+}
+
+pub fn J.take_error(j: J) -> J needs { Node } {
+    let ex: u64 = 0
+    let _ = Node.clear(j.e, mut ex)
+    j.wrap(ex)
+}
+pub fn J.clear_error(j: J) needs { Node } { let _ = j.take_error() }
+pub fn J.raise(j: J, err: J) -> J needs { Node } {
+    let _ = Node.raise(j.e, err.h)
+    j.wrap(0)
+}
+pub fn J.builtin(j: J, name: str) -> J needs { Node } {
+    j.global().g(c"process").invoke(c"getBuiltinModule", [j.s(name)])
+}
+pub fn J.later(j: J, event: str, ms: i32) -> J needs { Node } {
+    j.global().invoke(c"setTimeout", [j.cb(event), j.n(ms)])
+}
+pub fn J.cancel(j: J) needs { Node } { if j.has() { j.global().send(c"clearTimeout", [j]) } }
+pub fn J.promise(j: J) -> J needs { Node } { j.global().g(c"Promise").invoke(c"withResolvers", []) }
