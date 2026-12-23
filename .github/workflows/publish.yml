@@ -21,9 +21,12 @@ env:
 
 jobs:
   build:
+    name: Build and test for Linux x64
     if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    concurrency:
+      group: build-${{ github.event_name }}-${{ inputs.tag || github.ref }}
     outputs:
       sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
@@ -56,12 +59,12 @@ jobs:
           tar -xzf blood.tar.gz -C blood-sdk
           echo "$PWD/blood-sdk" >> "$GITHUB_PATH"
 
-      - name: Install locked dependencies and Chromium
-        run: |
-          npm ci --ignore-scripts
-          npm ci --prefix test --ignore-scripts
-          npm ci --prefix test/ui --ignore-scripts
-          npm --prefix test/ui exec -- playwright install --with-deps --only-shell chromium
+      - name: Install plugin dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install Homebridge test dependencies
+        run: npm ci --prefix test --ignore-scripts --no-audit --no-fund
+      - name: Install UI test dependencies
+        run: npm ci --prefix test/ui --ignore-scripts --no-audit --no-fund
 
       - name: Build once and test the Linux package
         run: |
@@ -69,7 +72,11 @@ jobs:
           npm run package
           node --test test/*.test.js
           python3 -I -B test/installer_test.py
-          npm --prefix test/ui test
+
+      - name: Test installation and settings in Homebridge UI
+        run: |
+          chrome=$(command -v google-chrome)
+          PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$chrome" npm --prefix test/ui test
 
       - name: Check the release archive
         id: archive
@@ -89,6 +96,7 @@ jobs:
           retention-days: 7
 
   publish:
+    name: Publish to npm
     needs: build
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
     runs-on: ubuntu-24.04
@@ -98,7 +106,7 @@ jobs:
       group: npm-publish
       queue: max
     permissions:
-      id-token: write
+      id-token: write # Exchange the GitHub job identity for a short-lived npm credential.
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
