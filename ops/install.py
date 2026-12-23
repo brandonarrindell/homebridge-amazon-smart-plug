@@ -31,6 +31,10 @@ NAME = "homebridge-amazon-smart-plug-blood"
 ALIAS = "AmazonSmartPlugs"
 DISPLAY = "Amazon Smart Plugs"
 TOKEN = "amazon-smart-plugs-token.json"
+UI_FILES = {"homebridge-ui/" + path for path in ("amazon.mjs", "server.js", "public/settings.js",
+                                                "public/index.html", "public/settings.css")}
+UI_FILES |= {"node_modules/@homebridge/plugin-ui-utils/" + path for path in
+             ("package.json", "LICENSE", "dist/index.js", "dist/server.js")}
 BINARY = "smartplugs.node"
 ID = re.compile(r"amzn1\.alexa\.endpoint\.[a-zA-Z0-9.-]{9,107}")
 
@@ -41,6 +45,7 @@ def backup():
     archive = where / "homebridge.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:
         for item in ("config.json", "package.json", "persist", "accessories", TOKEN,
+                     *(p.name for p in ROOT.glob("amazon-smart-plugs-token-*.json")),
                      f"node_modules/{NAME}", *(str(p.relative_to(ROOT)) for p in archives)):
             if (ROOT / item).exists():
                 tar.add(ROOT / item, item)
@@ -113,6 +118,8 @@ def configure(config, directory):
     if platform is None:
         platform = {"platform": ALIAS, "name": DISPLAY, "plugs": [], "_bridge": new_bridge(config)}
         config.setdefault("platforms", []).append(platform)
+    if platform.get("accountId"):
+        sys.exit("Manage this sign-in in the Homebridge plugin settings.")
     if platform.get("tokenFile") and platform["tokenFile"] != str(ROOT / TOKEN):
         sys.exit("Custom tokenFile configured. Use the settings form to add plugs and update to replace only the package.")
     previous = platform.get("plugs", [])
@@ -133,7 +140,8 @@ def unpack(package, stage):
     shutil.copyfile(package, stage / "archive.tgz")
     with tarfile.open(stage / "archive.tgz", "r:gz") as tar:
         members = tar.getmembers()
-        required = {"package/package.json", f"package/{BINARY}", "package/config.schema.json"}
+        required = {"package/package.json", f"package/{BINARY}", "package/config.schema.json", "package/README.md"}
+        required.update("package/" + file for file in UI_FILES)
         names = {m.name for m in members}
         if (not required <= names or len(names) != len(members) or
                 any(not m.isfile() or ".." in m.name or
@@ -144,7 +152,7 @@ def unpack(package, stage):
         version = manifest.get("version")
         if (manifest.get("name") != NAME or manifest.get("main") != f"./{BINARY}"
                 or manifest.get("os") != ["linux"] or manifest.get("cpu") != ["x64"]
-                or schema.get("pluginAlias") != ALIAS or schema.get("pluginType") != "platform"
+                or schema.get("customUi") is not True or schema.get("pluginAlias") != ALIAS or schema.get("pluginType") != "platform"
                 or not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)):
             sys.exit("Expected the Amazon Smart Plugs package for Linux x64.")
         tar.extractall(stage, filter="data")
@@ -181,15 +189,21 @@ def setup(package, node, sign_in=False):
     user = pwd.getpwnam("homebridge")
     config = decode((ROOT / "config.json").read_bytes(), "config.json")
     platform = matching(config)
+    if platform and platform.get("accountId"):
+        sys.exit("Manage this sign-in in the Homebridge plugin settings.")
     if platform and platform.get("tokenFile") and platform["tokenFile"] != str(ROOT / TOKEN):
         sys.exit("Custom tokenFile configured. Add plugs in the plugin settings.")
     if not (ROOT / "node_modules").is_dir() or not (ROOT / "package.json").is_file():
         sys.exit("Homebridge storage is incomplete.")
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".amazon-signin-") as folder:
         directory = Path(folder)
-        helper = directory / "amazon.mjs"
-        shutil.copyfile(Path(__file__).with_name("amazon.mjs"), helper)
-        helper.chmod(0o444)
+        helper = directory / "ops" / "amazon.mjs"
+        for path in ("ops/amazon.mjs", "homebridge-ui/amazon.mjs"):
+            item = directory / path
+            item.parent.mkdir()
+            item.parent.chmod(0o755)
+            shutil.copyfile(Path(__file__).resolve().parents[1] / path, item)
+            item.chmod(0o444)
         saved = ROOT / TOKEN
         if not sign_in and saved.exists():
             if saved.is_symlink() or not saved.is_file() or saved.stat().st_uid != user.pw_uid:
@@ -231,6 +245,9 @@ def apply(action, package=None, directory=None):
                 sys.exit("Amazon Smart Plugs is not installed.")
             if platform is not None:
                 config["platforms"].remove(platform)
+                account = platform.get("accountId", "")
+                if isinstance(account, str) and re.fullmatch(r"[a-f0-9]{32}", account):
+                    changes[ROOT / f"amazon-smart-plugs-token-{account}.json"] = None
             manifest.get("dependencies", {}).pop(NAME, None)
             changes.update({target: None, ROOT / TOKEN: None})
         else:

@@ -1,8 +1,8 @@
 {
+  "customUi": true,
   "pluginAlias": "AmazonSmartPlugs",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Run <code>npm run setup</code> to add plugs from Alexa.",
   "schema": {
     "type": "object",
     "required": [
@@ -48,6 +48,11 @@
         "title": "Custom token file (optional)",
         "type": "string",
         "description": "Path to the token file, if outside Homebridge storage."
+      },
+      "accountId": {
+        "type": "string",
+        "pattern": "^[a-f0-9]{32}$",
+        "title": "Saved sign-in reference"
       }
     }
   }

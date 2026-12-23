@@ -1,0 +1,52 @@
+/* Homebridge injects its type, button styles, and current theme into this dialog. */
+#plugs {
+  --line: color-mix(in srgb, currentColor 15%, transparent);
+  --muted: color-mix(in srgb, currentColor 72%, transparent);
+  padding: 0.15rem 0.25rem 1rem;
+  line-height: 1.45;
+}
+#plugs [hidden] { display: none !important; }
+#plugs h2 { font-size: 1.12rem; letter-spacing: -.02em; font-weight: 650; margin: 0; }
+#plugs p { margin: .35rem 0 .85rem; text-wrap: pretty; }
+#plugs .hint, #plugs small { color: var(--muted); font-size: .875rem; }
+#plugs .notice { margin: 0 0 .95rem; padding: .65rem .85rem; background: #e7961817; border-left: 3px solid #e79618; }
+#plugs #loading { text-align: center; padding: 2.25rem 0; }
+#plugs .introduction { display: flex; gap: clamp(1rem, 4vw, 2rem); align-items: center; padding: 1.25rem .5rem; }
+#plugs .illustration { width: clamp(4rem, 24%, 8rem); flex-shrink: 0; }
+#plugs #amazon { margin: 0; }
+#plugs #amazon span, #plugs #refresh span { font-size: 1.15em; line-height: 1; }
+#plugs #finish { margin: .45rem .25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+#plugs label { margin: 0; font-weight: 550; }
+#plugs .address-line, #plugs .account, #plugs .tools, #plugs .linked {
+  display: flex; gap: .65rem; align-items: center; justify-content: space-between;
+}
+#plugs .address-line .btn { margin: 0; }
+#plugs .btn-link { text-transform: none; padding: .4rem 0; margin: 0; line-height: 1.5; font-weight: 500; letter-spacing: normal; }
+#plugs .account { padding-bottom: .65rem; border-bottom: 1px solid var(--line); font-size: .875rem; flex-wrap: wrap; }
+#plugs .linked { justify-content: start; gap: .5rem; }
+#plugs .linked span { width: .5rem; height: .5rem; background: #17ac80; border-radius: 50%; box-shadow: 0 0 0 .2rem #17ac8021; margin-left: .25rem; }
+#plugs .tools { margin: 1rem 0 .65rem; }
+#plugs .columns, #plugs .plug-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; column-gap: 1.2rem;
+}
+#plugs .columns { padding: .5rem 0 .65rem; font-size: .85rem; color: var(--muted); }
+#plugs .plug-row { min-height: 3.7rem; padding: .65rem 0; border-top: 1px solid var(--line); }
+#plugs .columns label, #plugs .pick { display: flex; align-items: center; cursor: pointer; gap: .8rem; min-height: 2rem; }
+#plugs .pick span { overflow-wrap: anywhere; }
+#plugs small:not(:empty) { display: block; margin-top: .1rem; font-weight: 400; }
+#plugs input[type=checkbox] { width: 1.15rem; height: 1.15rem; flex-shrink: 0; margin: 0 .1rem; cursor: pointer; accent-color: var(--bs-primary, #6366cc); }
+#plugs .form-control { min-width: 0; margin: 0; font-size: 1rem; }
+#plugs input:disabled { opacity: .55; }
+#plugs input[aria-invalid=true] { border-color: #d95a54; }
+#plugs .btn:focus-visible, #plugs input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#plugs #recovery { display: flex; align-items: center; gap: 1rem; }
+@media (max-width: 400px) {
+  #plugs .introduction { flex-direction: column; text-align: center; padding: .6rem 0; }
+  #plugs .address-line { flex-wrap: wrap; }
+  #plugs .address-line .btn { width: 100%; }
+  #plugs .columns { display: block; }
+  #plugs .columns > span { display: none; }
+  #plugs .plug-row { grid-template-columns: 1fr; gap: .35rem; }
+  #plugs .plug-row input[type=text] { margin-left: 2.15rem; width: calc(100% - 2.15rem); }
+  #plugs .plug-row input:disabled { display: none; }
+}

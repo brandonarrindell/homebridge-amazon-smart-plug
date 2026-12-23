@@ -1,0 +1,68 @@
+<link rel="stylesheet" href="settings.css">
+<main id="plugs">
+  <div class="notice" id="notice" role="alert" hidden></div>
+  <div id="loading" role="status"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Looking for plugs…</div>
+
+  <section id="signin" hidden>
+    <div class="introduction">
+      <svg class="illustration primary-text" viewBox="0 0 124 88" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M16 35 83 24l23 12v30L38 81 16 65Z" fill="currentColor" opacity=".09" stroke="none"/>
+        <path d="M34 32 97 23q10-1 10 10v24q0 9-9 11L38 78q-10 1-10-9V43q0-9 6-11Z"/>
+        <path d="m31 76-12-9q-5-3-5-10V34q0-10 10-12l58-8q6-1 10 2l12 9M17 27l13 10"/>
+        <path d="M59 44v8m16-10v8m-11 12v-2a3 3 0 0 1 6-1v2Z" stroke-width="4"/>
+        <circle cx="94" cy="58" r="2.5" stroke="none" fill="#14ac80"/>
+        <path d="M103 14l4-7m4 13 8-3M93 10l-1-6"/>
+      </svg>
+      <div>
+        <h2>Connect Alexa</h2>
+        <p>Choose which Amazon Smart Plugs appear in Apple Home.</p>
+        <a id="amazon" class="btn btn-primary" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+          Sign in with Amazon <span aria-hidden="true">↗</span>
+        </a>
+      </div>
+    </div>
+    <form id="finish" hidden autocomplete="off">
+      <label for="address">Amazon return address</label>
+      <p class="hint" id="instructions">After signing in, copy the full address from the Amazon tab, even if the page says 404.</p>
+      <div class="address-line">
+        <input id="address" class="form-control" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Paste the address here" aria-describedby="instructions" required>
+        <button class="btn btn-primary" id="connect" type="submit">Connect</button>
+      </div>
+      <p class="hint">Homebridge stores a token that can also access other devices on your Alexa account.</p>
+    </form>
+    <button class="btn btn-link" type="button" id="back" hidden>Back to plugs</button>
+  </section>
+
+  <section id="selection" hidden>
+    <div class="account">
+      <span class="linked"><span aria-hidden="true"></span>Amazon.com connected</span>
+      <button class="btn btn-link" type="button" id="reconnect">Sign in again</button>
+    </div>
+    <div class="tools">
+      <h2>Plugs in Apple Home</h2>
+      <button type="button" class="btn btn-link" id="refresh"><span aria-hidden="true">↻</span> Refresh</button>
+    </div>
+    <p class="hint" id="empty" hidden>No plugs found. Add a plug in the Alexa app, then refresh.</p>
+    <div id="choices">
+      <div class="columns">
+        <label><input type="checkbox" id="all"> <span id="count" aria-live="polite"></span></label>
+        <span>Switch name</span>
+      </div>
+      <div id="rows"></div>
+      <p id="validation" class="hint" role="status" hidden></p>
+    </div>
+  </section>
+
+  <div id="recovery" hidden>
+    <button type="button" class="btn btn-primary" id="retry">Try again</button>
+    <button type="button" class="btn btn-link" id="new-login">Sign in again</button>
+  </div>
+
+  <template id="row">
+    <div class="plug-row">
+      <label class="pick"><input type="checkbox"><span><strong></strong><small></small></span></label>
+      <input type="text" class="form-control" autocomplete="off" maxlength="64">
+    </div>
+  </template>
+</main>
+<script src="settings.js"></script>

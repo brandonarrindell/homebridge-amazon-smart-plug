@@ -137,3 +137,13 @@ pub fn poll_delay(failures: i32) -> i32 {
 pub fn refused_session(status: i32) -> bool { status == 401 || status == 403 || (status >= 300 && status < 400) }
 /// The stored sign-in itself is no longer accepted. Throttling and timeouts are not that.
 pub fn refused_token(status: i32) -> bool { status >= 400 && status < 500 && status != 408 && status != 429 }
+
+/// The UI uses a random, non-secret reference to the service-owned sign-in.
+pub fn valid_account(id: str) -> bool {
+    if id.len() != 32 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !(c >= 48 && c <= 57) && !(c >= 97 && c <= 102) { return false }
+    }
+    true
+}

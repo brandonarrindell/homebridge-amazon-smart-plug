@@ -18,13 +18,35 @@ compile() {
 }
 package() {
     mkdir -p "$tmp/package/licenses"
-    cp "$root/config.schema.json" "$tmp/package/"
+    cp "$root/config.schema.json" "$root/README.md" "$tmp/package/"
+    # Include the UI helper so installation needs no lifecycle scripts or build tools.
+    utils=node_modules/@homebridge/plugin-ui-utils
+    mkdir -p "$tmp/package/$utils/dist" "$tmp/package/homebridge-ui/public"
+    source=$root
+    if [ ! -f "$source/$utils/dist/server.js" ]; then
+        source=$tmp/deps
+        mkdir -p "$source"
+        cp "$root/package.json" "$root/package-lock.json" "$source"
+        npm ci --prefix "$source" --ignore-scripts --omit=dev --no-fund --no-audit
+    fi
+    for file in package.json LICENSE dist/index.js dist/server.js; do
+        cp "$source/$utils/$file" "$tmp/package/$utils/$file"
+    done
+    for file in amazon.mjs server.js public/index.html public/settings.js public/settings.css; do
+        cp "$root/homebridge-ui/$file" "$tmp/package/homebridge-ui/$file"
+    done
     cp "$root/LICENSE" "$tmp/package/licenses/ISC.txt"
     cp -R "$root/licenses/blood" "$tmp/package/licenses/"
     mv "$tmp/smartplugs.node" "$tmp/package/"
-    node - "$root/package.json" "$1" > "$tmp/package/package.json" <<'JS'
+    node - "$root/package.json" "$1" "$tmp/package" > "$tmp/package/package.json" <<'JS'
 const { scripts, ...pkg } = require(process.argv[2]);
+const { version } = require(require('node:path').join(process.argv[4], 'node_modules/@homebridge/plugin-ui-utils/package.json'));
+if (version !== pkg.dependencies['@homebridge/plugin-ui-utils']) throw Error('Run npm ci to update the Homebridge UI helper');
 const [os, cpu] = process.argv[3].split('-');
+if (os === 'linux') {
+    if (!process.report.getReport().header.glibcVersionRuntime) throw Error('The Linux build requires glibc');
+    pkg.libc = ['glibc'];
+}
 console.log(JSON.stringify({ ...pkg, os: [os], cpu: [cpu] }, null, 2));
 JS
     node -e 'if (typeof require(process.argv[1]) !== "function") throw Error("Invalid initializer")' "$tmp/package"

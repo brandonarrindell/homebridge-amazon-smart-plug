@@ -1,0 +1,15 @@
+{
+  "name": "amazon-plugs-ui-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test settings.spec.js"
+  },
+  "dependencies": {
+    "@fastify/static": "10.1.12",
+    "homebridge": "2.6.0",
+    "homebridge-config-ui-x": "5.31.0",
+    "nock": "15.0.7",
+    "playwright": "1.59.1"
+  }
+}

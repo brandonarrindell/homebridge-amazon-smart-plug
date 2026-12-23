@@ -120,9 +120,28 @@ async function world(t, setup = {}) {
 const rejects = (p, status) => assert.rejects(p, e => e === status || assert.fail(`rejected with ${e}`));
 
 describe('Amazon Smart Plugs', { concurrency: true }, () => {
-  test('the package holds one native module, settings schema, manifest and licenses', () => {
+  test('the package includes the native plugin, documentation and self-contained settings panel', () => {
     assert.deepEqual([manifest.os, manifest.cpu], [[process.platform], [process.arch]]);
-    assert.deepEqual(fs.readdirSync(dir, { recursive: true }).filter(p => !p.startsWith('licenses')).sort(), ['config.schema.json', 'package.json', 'smartplugs.node']);
+    assert.deepEqual(manifest.libc, process.platform === 'linux' ? ['glibc'] : undefined);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['README.md', 'config.schema.json', 'homebridge-ui', 'licenses', 'node_modules', 'package.json', 'smartplugs.node']);
+    assert.equal(JSON.parse(fs.readFileSync(join(dir, 'config.schema.json'))).customUi, true);
+    assert.equal(manifest.scripts, undefined);
+    assert.equal(manifest.main, './smartplugs.node');
+    assert.equal(manifest.dependencies['@homebridge/plugin-ui-utils'],
+      JSON.parse(fs.readFileSync(join(dir, 'node_modules/@homebridge/plugin-ui-utils/package.json'))).version);
+  });
+
+  test('a saved UI sign-in takes precedence over the previous account and fails closed if removed', async t => {
+    const accountId = 'a'.repeat(32);
+    const w = await world(t, { config: { accountId } });
+    const managed = join(w.file, '..', 'amazon-smart-plugs-token-' + accountId + '.json');
+    await rejects(w.get(), w.status.comm);
+    assert.equal(w.calls.length, 0);
+    fs.renameSync(w.file, managed);
+    assert.equal(await w.get(), false);
+    assert.equal(w.count('exchange'), 1);
+    assert.equal(w.make({ accountId: '../invalid' }).accessories.length, 0);
+    assert.ok(w.logs.every(line => !line.includes(accountId)));
   });
 
   test('it is one switch, and unknown is an error, not off', async t => {

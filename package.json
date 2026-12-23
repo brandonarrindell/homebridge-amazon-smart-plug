@@ -1,6 +1,6 @@
 {
   "name": "homebridge-amazon-smart-plug-blood",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "Amazon Smart Plugs",
   "description": "Control Amazon Smart Plugs in Apple Home and with Siri.",
   "license": "ISC",
@@ -9,13 +9,37 @@
     "type": "git",
     "url": "git+https://github.com/brandonarrindell/homebridge-amazon-smart-plug-blood.git"
   },
-  "keywords": ["homebridge-plugin", "amazon-smart-plug", "alexa", "homekit", "blood"],
+  "keywords": [
+    "homebridge-plugin",
+    "supports-hap",
+    "amazon-smart-plug",
+    "alexa",
+    "homekit",
+    "blood"
+  ],
   "scripts": {
     "build": "sh scripts/build.sh",
     "setup": "sh scripts/setup.sh",
-    "test": "sh scripts/check.sh && npm run build && node --test test/*.test.js && python3 -I -B test/installer_test.py"
+    "test": "sh scripts/check.sh && npm run build && node --test test/*.test.js && python3 -I -B test/installer_test.py",
+    "package": "sh scripts/package.sh",
+    "test:ui": "npm run package && npm --prefix test/ui test"
   },
   "main": "./smartplugs.node",
-  "engines": { "node": "^26.5.0", "homebridge": "^2.6.0" },
-  "files": ["smartplugs.node", "config.schema.json", "licenses"]
+  "engines": {
+    "node": "^26.5.0",
+    "homebridge": "^2.6.0"
+  },
+  "files": [
+    "smartplugs.node",
+    "config.schema.json",
+    "homebridge-ui",
+    "licenses"
+  ],
+  "type": "module",
+  "dependencies": {
+    "@homebridge/plugin-ui-utils": "2.3.1"
+  },
+  "bundleDependencies": [
+    "@homebridge/plugin-ui-utils"
+  ]
 }

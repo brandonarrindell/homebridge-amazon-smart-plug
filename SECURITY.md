@@ -1,8 +1,10 @@
 # Account security
 
-Amazon handles sign-in. The plugin stores a refresh token on the Homebridge host. Anyone who can read it may have access to other devices on the same Alexa account.
+Sign in on Amazon.com. The plugin uses the return address to finish connecting your account. Keep that address private.
 
-Keep sign-in links, token files and Homebridge backups private. To revoke access, remove **Homebridge Amazon Smart Plugs** from your registered devices on Amazon.
+Homebridge stores a refresh token separately from the plugin configuration. Anyone who can read it may have access to other Alexa devices. Protect the Homebridge host and its backups.
+
+To revoke access, remove **Homebridge Amazon Smart Plugs** from your registered devices on Amazon. Uninstalling the plugin alone does not revoke access.
 
 ## Reporting a vulnerability
 

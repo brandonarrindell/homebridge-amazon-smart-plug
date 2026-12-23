@@ -60,3 +60,11 @@ test "plug labels are nonempty and fit the HomeKit name characteristic" {
     assert !valid_name("desk\nlamp")
     assert !valid_name("12345678901234567890123456789012345678901234567890123456789012345")
 }
+
+test "account references are fixed-length hexadecimal IDs, never paths" {
+    assert valid_account("00000000000000000123456789abcdef")
+    assert !valid_account("0123456789abcdef0123456789abcde")
+    assert !valid_account("../../unexpected-file-or-directory")
+    assert !valid_account("0123456789abcdef0123456789abcde/")
+    assert !valid_account("0123456789abcdef0123456789abcdeg")
+}

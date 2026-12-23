@@ -52,7 +52,9 @@ class InstallerTest(unittest.TestCase):
         manifest = {"name": installer.NAME, "main": "./smartplugs.node", "version": version,
                     "os": ["linux"], "cpu": ["x64"]}
         files = {"package/package.json": json.dumps(manifest).encode(), "package/smartplugs.node": b"fixture",
+                 "package/README.md": b"fixture",
                  "package/licenses/ISC.txt": b"fixture", "package/config.schema.json": source.parents[1].joinpath("config.schema.json").read_bytes()}
+        files.update({"package/" + name: b"fixture" for name in installer.UI_FILES})
         if extra:
             files[extra] = b"unexpected"
         with tarfile.open(self.archive, "w:gz") as tar:
@@ -158,6 +160,27 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
             with tarfile.open(folder / "homebridge.tar.gz") as tar:
                 self.assertIn("persist/pairing", tar.getnames())
+
+    def test_ui_sign_in_survives_updates_and_is_backed_up_before_removal(self):
+        self.install([LAMP])
+        config = json.loads(self.config.read_text())
+        account = "a" * 32
+        installer.matching(config)["accountId"] = account
+        self.config.write_text(json.dumps(config))
+        managed = self.root / f"amazon-smart-plugs-token-{account}.json"
+        self.installed_token.rename(managed)
+        with self.assertRaisesRegex(SystemExit, "plugin settings"):
+            self.install([FAN])
+        installer.apply("update", self.archive)
+        self.assertEqual(json.loads(self.config.read_text()), config)
+        self.assertTrue(managed.exists())
+        before = set(self.backups.iterdir())
+        installer.apply("remove")
+        self.assertFalse(managed.exists())
+        folder, = set(self.backups.iterdir()) - before
+        with tarfile.open(folder / "homebridge.tar.gz") as tar:
+            self.assertIn(managed.name, tar.getnames())
+        self.assertEqual(json.loads(self.config.read_text()), self.initial)
 
     def test_invalid_inputs_leave_storage_untouched(self):
         for rows in [[], [LAMP, LAMP], [None], [dict(LAMP, name="  ")], [dict(LAMP, name="a" * 65)],
