@@ -1,5 +1,5 @@
 {
-  "name": "homebridge-amazon-smart-plug-blood",
+  "name": "homebridge-amazon-smart-plug",
   "version": "1.1.0",
   "displayName": "Amazon Smart Plugs",
   "description": "Control Amazon Smart Plugs in Apple Home and with Siri.",

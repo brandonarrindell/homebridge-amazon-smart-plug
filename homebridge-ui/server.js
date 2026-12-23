@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { cleanName, discover, register, SetupError, startSignIn, validEndpoint } from './amazon.mjs';
 
 const ALIAS = 'AmazonSmartPlugs';
-const QUALIFIED = 'homebridge-amazon-smart-plug-blood.' + ALIAS;
+const QUALIFIED = 'homebridge-amazon-smart-plug.' + ALIAS;
 const TTL = 10 * 60 * 1000;
 const randomId = () => randomBytes(16).toString('hex');
 

@@ -27,7 +27,7 @@ import time
 
 ROOT = Path("/var/lib/homebridge")
 BACKUPS = Path("/var/backups")
-NAME = "homebridge-amazon-smart-plug-blood"
+NAME = "homebridge-amazon-smart-plug"
 ALIAS = "AmazonSmartPlugs"
 DISPLAY = "Amazon Smart Plugs"
 TOKEN = "amazon-smart-plugs-token.json"

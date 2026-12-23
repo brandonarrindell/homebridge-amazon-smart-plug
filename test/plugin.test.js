@@ -87,7 +87,7 @@ async function world(t, setup = {}) {
   t.after(() => { api.emit('shutdown'); fs.rmSync(storage, { recursive: true, force: true }); });
   let Platform;
   api.on('registerPlatform', (name, ctor, plugin) => {
-    assert.deepEqual([name, plugin], ['AmazonSmartPlugs', 'homebridge-amazon-smart-plug-blood']);
+    assert.deepEqual([name, plugin], ['AmazonSmartPlugs', 'homebridge-amazon-smart-plug']);
     Platform = ctor;
   });
   const plugin = new Plugin(manifest.name, dir, manifest);
@@ -122,6 +122,9 @@ const rejects = (p, status) => assert.rejects(p, e => e === status || assert.fai
 describe('Amazon Smart Plugs', { concurrency: true }, () => {
   test('the package includes the native plugin, documentation and self-contained settings panel', () => {
     assert.deepEqual([manifest.os, manifest.cpu], [[process.platform], [process.arch]]);
+    assert.equal(manifest.private, process.platform === 'linux' ? undefined : true);
+    assert.equal(manifest.name, 'homebridge-amazon-smart-plug');
+    assert.ok(manifest.keywords.includes('homebridge-plugin'));
     assert.deepEqual(manifest.libc, process.platform === 'linux' ? ['glibc'] : undefined);
     assert.deepEqual(fs.readdirSync(dir).sort(), ['README.md', 'config.schema.json', 'homebridge-ui', 'licenses', 'node_modules', 'package.json', 'smartplugs.node']);
     assert.equal(JSON.parse(fs.readFileSync(join(dir, 'config.schema.json'))).customUi, true);

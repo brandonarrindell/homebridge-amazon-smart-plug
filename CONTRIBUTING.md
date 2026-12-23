@@ -24,4 +24,4 @@ To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PA
 
 `npm run package` builds a native archive for the current platform in `out/`. The archive includes the settings panel and its server dependency. Installation runs no build scripts.
 
-The archive inherits `private: true` from the source manifest until release. Only the built archive contains the native plugin.
+The source manifest and macOS builds are private. Publish only the tested Linux x64 archive in `out/`.

@@ -46,6 +46,7 @@ const [os, cpu] = process.argv[3].split('-');
 if (os === 'linux') {
     if (!process.report.getReport().header.glibcVersionRuntime) throw Error('The Linux build requires glibc');
     pkg.libc = ['glibc'];
+    delete pkg.private;
 }
 console.log(JSON.stringify({ ...pkg, os: [os], cpu: [cpu] }, null, 2));
 JS

@@ -17,7 +17,7 @@ pub fn handle_event(env: u64, info: u64) -> u64 {
         let j = J { e: env, h: receiver }
         for i in 0..6 { if args[i] == 0 { args[i] = j.none().h } }
         if tag == 1 {
-            j.wrap(args[0]).send(c"registerPlatform", [j.s("homebridge-amazon-smart-plug-blood"), j.s("AmazonSmartPlugs"), j.fn_handle(2)])
+            j.wrap(args[0]).send(c"registerPlatform", [j.s("homebridge-amazon-smart-plug"), j.s("AmazonSmartPlugs"), j.fn_handle(2)])
             return j.none().h
         }
         if tag == 0 {

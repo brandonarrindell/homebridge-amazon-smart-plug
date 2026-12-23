@@ -8,7 +8,7 @@ Requires an Amazon.com account and internet access. This plugin uses the unoffic
 
 Linux x64 (glibc 2.34+) · Homebridge 2.6+ (2.x) · Node.js 26.5+ (26.x)
 
-After the first npm release, search for `homebridge-amazon-smart-plug-blood` under **Plugins** in Homebridge and select **Install**.
+Search for `homebridge-amazon-smart-plug` under **Plugins** in Homebridge and select **Install**.
 
 ## Configuration
 
