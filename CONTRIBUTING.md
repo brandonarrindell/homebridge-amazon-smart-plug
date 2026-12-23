@@ -24,4 +24,8 @@ To use an existing Chromium installation, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PA
 
 `npm run package` builds a native archive for the current platform in `out/`. The archive includes the settings panel and its server dependency. Installation runs no build scripts.
 
-The source manifest and macOS builds are private. Publish only the tested Linux x64 archive in `out/`.
+## Releases
+
+Push a new version tag such as `v1.2.3` to publish the tested Linux x64 archive to npm. GitHub Actions sets the package version from the tag in its checkout. The `v` prefix is optional. Stable versions go to `latest` and prereleases such as `v1.2.3-beta.1` go to `next`.
+
+Use **Actions → Publish to npm → Run workflow** to test a proposed tag without publishing it.
