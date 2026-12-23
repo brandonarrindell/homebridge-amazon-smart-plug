@@ -82,7 +82,7 @@ jobs:
         id: archive
         run: |
           version=$(node -p "require('./package.json').version")
-          archive="out/homebridge-amazon-smart-plug-$version.tgz"
+          archive="./out/homebridge-amazon-smart-plug-$version.tgz"
           args=()
           if [[ $version == *-* ]]; then args+=(--tag next); fi
           npm publish "$archive" --ignore-scripts --access public --dry-run "${args[@]}"
