@@ -7,7 +7,7 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/brandonarrindell/homebridge-amazon-smart-plug-blood.git"
+    "url": "git+https://github.com/brandonarrindell/homebridge-amazon-smart-plug.git"
   },
   "keywords": [
     "homebridge-plugin",
